@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # coding=utf8
 """
-Walk forward for 5 gait cycles on Hi Wonder PuppyPi (Raspberry Pi quadruped).
+Walk forward for a configurable number of gait cycles on Hi Wonder PuppyPi.
 
 Based on Hi Wonder PuppyPi motion control documentation:
 https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/20.ROS2_Motion_Control_Course.html
@@ -10,30 +10,41 @@ Prerequisites (on the PuppyPi robot):
   1. Power on the robot and wait for the startup beep.
   2. Run from the robot's Python environment where puppypi_control is installed.
 
-Usage:
+Inputs
+------
+--cycles, -n
+    Number of complete gait cycles to walk before stopping.
+    Each cycle is one full repetition of the selected gait pattern.
+    Must be a positive integer. Default: 5.
+
+--gait, -g
+    Locomotion gait pattern. One of:
+      Trot  - Diagonal leg pairs move together; fastest and most stable default.
+      Amble - Lateral leg pairs move together; moderate speed.
+      Walk  - One leg at a time with extra clearance; slowest but smoothest.
+    Case-insensitive. Default: Trot.
+
+Usage
+-----
   python3 walk_forward_5_cycles.py
+  python3 walk_forward_5_cycles.py --cycles 10 --gait Walk
+  python3 walk_forward_5_cycles.py -n 3 -g Amble
+  python3 walk_forward_5_cycles.py --help
 """
 
+import argparse
 import math
 import sys
 import time
 
 import numpy as np
 
-sys.path.append("/home/ubuntu/software/puppypi_control/")
-from servo_controller import setServoPulse
-from puppy_kinematics import HiwonderPuppy, PWMServoParams
+SUPPORTED_GAITS = ("Trot", "Amble", "Walk")
 
 # Forward speed in cm/s (positive x = forward). Range: -20 to 20 per Hi Wonder docs.
 PUPPY_MOVE = {"x": 5.0, "y": 0.0, "yaw_rate": 0.0}
 
-# Number of complete gait cycles before stopping.
-CYCLES = 5
-
-# Gait selection: 'Trot', 'Amble', or 'Walk'
-GAIT = "Trot"
-
-PUPPY_POSE = {
+DEFAULT_POSE = {
     "roll": math.radians(0),
     "pitch": math.radians(0),
     "yaw": 0.0,
@@ -43,32 +54,98 @@ PUPPY_POSE = {
     "stance_y": 0.0,
 }
 
-if GAIT == "Trot":
-    GAIT_CONFIG = {
-        "overlap_time": 0.2,
-        "swing_time": 0.3,
-        "clearance_time": 0.0,
-        "z_clearance": 5.0,
-    }
-    PUPPY_POSE["x_shift"] = -0.6
-elif GAIT == "Amble":
-    GAIT_CONFIG = {
-        "overlap_time": 0.1,
-        "swing_time": 0.2,
-        "clearance_time": 0.1,
-        "z_clearance": 5.0,
-    }
-    PUPPY_POSE["x_shift"] = -0.9
-elif GAIT == "Walk":
-    GAIT_CONFIG = {
-        "overlap_time": 0.1,
-        "swing_time": 0.2,
-        "clearance_time": 0.3,
-        "z_clearance": 5.0,
-    }
-    PUPPY_POSE["x_shift"] = -0.65
-else:
-    raise ValueError(f"Unsupported gait: {GAIT!r}. Use 'Trot', 'Amble', or 'Walk'.")
+
+def parse_args():
+    """Parse command-line inputs for gait cycles and gait type."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Walk the PuppyPi quadruped forward for a chosen number of gait cycles."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  %(prog)s\n"
+            "  %(prog)s --cycles 10 --gait Walk\n"
+            "  %(prog)s -n 3 -g Amble\n"
+        ),
+    )
+    parser.add_argument(
+        "-n",
+        "--cycles",
+        type=int,
+        default=5,
+        metavar="N",
+        help=(
+            "number of complete gait cycles before stopping "
+            "(positive integer; default: %(default)s)"
+        ),
+    )
+    parser.add_argument(
+        "-g",
+        "--gait",
+        type=parse_gait,
+        default="Trot",
+        metavar="TYPE",
+        help=(
+            "gait pattern: Trot, Amble, or Walk "
+            "(case-insensitive; default: %(default)s)"
+        ),
+    )
+    args = parser.parse_args()
+
+    if args.cycles < 1:
+        parser.error("--cycles must be a positive integer")
+
+    return args
+
+
+def parse_gait(value):
+    """Normalize and validate a gait type string."""
+    gait = value.strip().capitalize()
+    if gait not in SUPPORTED_GAITS:
+        raise argparse.ArgumentTypeError(
+            f"invalid gait {value!r}; choose one of: {', '.join(SUPPORTED_GAITS)}"
+        )
+    return gait
+
+
+def get_gait_settings(gait_name):
+    """
+    Return gait timing parameters and stance x_shift for the requested gait.
+
+    Returns:
+        tuple[dict, float]: (gait_config, x_shift)
+    """
+    if gait_name == "Trot":
+        gait_config = {
+            "overlap_time": 0.2,
+            "swing_time": 0.3,
+            "clearance_time": 0.0,
+            "z_clearance": 5.0,
+        }
+        x_shift = -0.6
+    elif gait_name == "Amble":
+        gait_config = {
+            "overlap_time": 0.1,
+            "swing_time": 0.2,
+            "clearance_time": 0.1,
+            "z_clearance": 5.0,
+        }
+        x_shift = -0.9
+    elif gait_name == "Walk":
+        gait_config = {
+            "overlap_time": 0.1,
+            "swing_time": 0.2,
+            "clearance_time": 0.3,
+            "z_clearance": 5.0,
+        }
+        x_shift = -0.65
+    else:
+        raise ValueError(
+            f"Unsupported gait: {gait_name!r}. Use {', '.join(SUPPORTED_GAITS)}."
+        )
+
+    return gait_config, x_shift
 
 
 def stance(x=0.0, y=0.0, z=-11.0, x_shift=2.0):
@@ -97,7 +174,15 @@ def gait_cycle_duration(gait_name, gait_config):
     return 4.0 * (swing + overlap)
 
 
-def main():
+def main(cycles, gait):
+    sys.path.append("/home/ubuntu/software/puppypi_control/")
+    from servo_controller import setServoPulse
+    from puppy_kinematics import HiwonderPuppy, PWMServoParams
+
+    gait_config, x_shift = get_gait_settings(gait)
+    pose = DEFAULT_POSE.copy()
+    pose["x_shift"] = x_shift
+
     puppy = HiwonderPuppy(
         setServoPulse=setServoPulse,
         servoParams=PWMServoParams(),
@@ -106,32 +191,32 @@ def main():
 
     puppy.stance_config(
         stance(
-            PUPPY_POSE["stance_x"],
-            PUPPY_POSE["stance_y"],
-            PUPPY_POSE["height"],
-            PUPPY_POSE["x_shift"],
+            pose["stance_x"],
+            pose["stance_y"],
+            pose["height"],
+            pose["x_shift"],
         ),
-        PUPPY_POSE["pitch"],
-        PUPPY_POSE["roll"],
+        pose["pitch"],
+        pose["roll"],
     )
     puppy.gait_config(
-        overlap_time=GAIT_CONFIG["overlap_time"],
-        swing_time=GAIT_CONFIG["swing_time"],
-        clearance_time=GAIT_CONFIG["clearance_time"],
-        z_clearance=GAIT_CONFIG["z_clearance"],
+        overlap_time=gait_config["overlap_time"],
+        swing_time=gait_config["swing_time"],
+        clearance_time=gait_config["clearance_time"],
+        z_clearance=gait_config["z_clearance"],
     )
 
     puppy.start()
     puppy.move_stop(servo_run_time=500)
     time.sleep(0.5)
 
-    cycle_time = gait_cycle_duration(GAIT, GAIT_CONFIG)
-    walk_duration = CYCLES * cycle_time
+    cycle_time = gait_cycle_duration(gait, gait_config)
+    walk_duration = cycles * cycle_time
 
-    print(f"Gait: {GAIT}")
+    print(f"Gait: {gait}")
     print(f"Forward speed: {PUPPY_MOVE['x']} cm/s")
     print(f"Cycle duration: {cycle_time:.2f}s")
-    print(f"Walking for {CYCLES} cycles ({walk_duration:.2f}s)...")
+    print(f"Walking for {cycles} cycles ({walk_duration:.2f}s)...")
 
     puppy.move(
         x=PUPPY_MOVE["x"],
@@ -145,4 +230,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    cli_args = parse_args()
+    main(cycles=cli_args.cycles, gait=cli_args.gait)
