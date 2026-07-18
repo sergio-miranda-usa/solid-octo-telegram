@@ -47,3 +47,48 @@ python3 tank_drive.py
 | `stop()` | Stop both motors. |
 
 `speed` is an integer from `0` to `800`, matching the Motoron firmware range.
+
+## REST API
+
+`tank_drive_api.py` exposes the same motion functions over HTTP using FastAPI.
+
+Start the server:
+
+```bash
+python3 tank_drive_api.py
+```
+
+By default it listens on `0.0.0.0:8000`. Override with `TANK_DRIVE_HOST` and `TANK_DRIVE_PORT`.
+
+On startup the server initializes the Motoron using these optional environment variables:
+
+- `MOTORON_BUS` (default `1`)
+- `MOTORON_ADDRESS` (default `16`)
+- `MOTORON_INVERT_LEFT` (`true`/`false`)
+- `MOTORON_INVERT_RIGHT` (`true`/`false`)
+
+### Endpoints
+
+| Method | Path | Body | Description |
+| --- | --- | --- | --- |
+| `GET` | `/health` | — | Health check |
+| `POST` | `/init` | Motoron init options | Re-initialize the controller |
+| `POST` | `/forward` | `{"speed": 400}` | Drive forward |
+| `POST` | `/back` | `{"speed": 400}` | Drive backward |
+| `POST` | `/left` | `{"speed": 300}` | Turn left |
+| `POST` | `/right` | `{"speed": 300}` | Turn right |
+| `POST` | `/stop` | — | Stop both motors |
+
+### Example requests
+
+```bash
+curl http://localhost:8000/health
+
+curl -X POST http://localhost:8000/forward \
+  -H "Content-Type: application/json" \
+  -d '{"speed": 400}'
+
+curl -X POST http://localhost:8000/stop
+```
+
+Interactive API docs are available at `http://localhost:8000/docs`.
