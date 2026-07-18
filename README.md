@@ -92,3 +92,30 @@ curl -X POST http://localhost:8000/stop
 ```
 
 Interactive API docs are available at `http://localhost:8000/docs`.
+
+## Web control page
+
+`tank_drive_web.py` serves a browser-based control page with a live Pi camera stream and a D-pad for driving.
+
+Install the Pi camera library on Raspberry Pi OS:
+
+```bash
+sudo apt install python3-picamera2
+```
+
+Start the web server:
+
+```bash
+python3 tank_drive_web.py
+```
+
+Open `http://<pi-ip-address>:8080` in a browser. Override the host and port with `TANK_DRIVE_WEB_HOST` and `TANK_DRIVE_WEB_PORT`.
+
+The page includes:
+
+- Live camera feed from the Pi camera
+- Speed slider (`0`–`800`, default `400`)
+- D-pad buttons for forward, back, left, and right
+- Stop button and automatic stop on button release
+
+Optional environment variables match the REST API (`MOTORON_BUS`, `MOTORON_ADDRESS`, `MOTORON_INVERT_LEFT`, `MOTORON_INVERT_RIGHT`). Set `TANK_DRIVE_DEFAULT_SPEED` to change the default slider value.
