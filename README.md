@@ -119,3 +119,48 @@ The page includes:
 - Stop button and automatic stop on button release
 
 Optional environment variables match the REST API (`MOTORON_BUS`, `MOTORON_ADDRESS`, `MOTORON_INVERT_LEFT`, `MOTORON_INVERT_RIGHT`). Set `TANK_DRIVE_DEFAULT_SPEED` to change the default slider value.
+
+## MCP server
+
+`tank_drive_mcp.py` exposes the same tank drive actions as MCP tools for use with MCP-compatible clients such as Cursor.
+
+Start the server over stdio (default):
+
+```bash
+python3 tank_drive_mcp.py
+```
+
+Or run over HTTP:
+
+```bash
+TANK_DRIVE_MCP_TRANSPORT=http python3 tank_drive_mcp.py
+```
+
+By default the HTTP transport listens on `127.0.0.1:9000`. Override with `TANK_DRIVE_MCP_HOST` and `TANK_DRIVE_MCP_PORT`.
+
+### Tools
+
+| Tool | Description |
+| --- | --- |
+| `health` | Health check |
+| `initialize_motoron` | Initialize or re-initialize the Motoron |
+| `forward` | Drive forward (`speed` 0–800) |
+| `back` | Drive backward (`speed` 0–800) |
+| `left` | Turn left (`speed` 0–800) |
+| `right` | Turn right (`speed` 0–800) |
+| `stop` | Stop both motors |
+
+### Cursor configuration
+
+Add this to your MCP settings, adjusting the script path as needed:
+
+```json
+{
+  "mcpServers": {
+    "tank-drive": {
+      "command": "python3",
+      "args": ["/home/pi/solid-octo-telegram/tank_drive_mcp.py"]
+    }
+  }
+}
+```
